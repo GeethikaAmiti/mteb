@@ -392,6 +392,7 @@ class ResultCache:
         *,
         encode_kwargs: Mapping[str, Any] | None = None,
         evaluated_splits: Mapping[str, Sequence[str]] | None = None,
+        search_index: str | None = None,
     ) -> None:
         """Save the task results to the local cache directory in the location {model_name}/{model_revision}/{task_name}.json.
 
@@ -406,6 +407,7 @@ class ResultCache:
             evaluated_splits: A mapping from each split to the subsets evaluated in this run. Only these are
                 recorded in run_settings.jsonl, so subsets loaded from the cache keep their original settings.
                 If None, all splits and subsets in the task result are recorded.
+            search_index: The search backend used for this run (defaults to "default").
         """
         result_path = self.get_task_result_path(
             model_name=model_name,
@@ -440,6 +442,7 @@ class ResultCache:
                 if encode_kwargs is not None
                 else {},
                 "subsets": sorted(subsets),
+                "search_index": search_index or "default",
             }
             run_settings_list.append(run_settings)
 

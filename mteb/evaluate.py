@@ -18,6 +18,7 @@ from mteb.abstasks.aggregated_task import AbsTaskAggregate
 from mteb.benchmarks.benchmark import Benchmark
 from mteb.cache import ResultCache
 from mteb.models.model_meta import ModelMeta, _merge_precision_into_experiment_kwargs
+from mteb.models.search_wrappers import SearchEncoderWrapper
 from mteb.models.sentence_transformer_wrapper import (
     CrossEncoderWrapper,
     MultiVectorWrapper,
@@ -179,6 +180,56 @@ def _apply_precision_to_meta(meta: ModelMeta, encode_kwargs: EncodeKwargs) -> Mo
     return meta.model_copy(update={"experiment_kwargs": experiment_kwargs}, deep=True)
 
 
+_NON_DEFAULT_SEARCH_INDEXES = {"faiss", "weaviate"}
+
+
+def _effective_search_index(task: AbsTask, search_index: str | None) -> str:
+    if isinstance(task, AbsTaskRetrieval) and search_index in _NON_DEFAULT_SEARCH_INDEXES:
+        return search_index
+    return "default"
+
+
+def _apply_search_index_to_meta(
+    meta: ModelMeta,
+    task: AbsTask,
+    search_index: str | None,
+) -> ModelMeta:
+    effective = _effective_search_index(task, search_index)
+    if effective == "default":
+        return meta
+
+    experiment_kwargs = dict(meta.experiment_kwargs or {})
+    if experiment_kwargs.get("search_index") == effective:
+        return meta
+    experiment_kwargs["search_index"] = effective
+    return meta.model_copy(update={"experiment_kwargs": experiment_kwargs}, deep=True)
+
+
+def _aggregate_has_retrieval_task(task: AbsTaskAggregate) -> bool:
+    return any(
+        isinstance(subtask, AbsTaskRetrieval)
+        or (
+            isinstance(subtask, AbsTaskAggregate)
+            and _aggregate_has_retrieval_task(subtask)
+        )
+        for subtask in task.metadata.tasks
+    )
+
+
+def _apply_search_index_to_aggregate_meta(
+    meta: ModelMeta,
+    task: AbsTaskAggregate,
+    search_index: str | None,
+) -> ModelMeta:
+    if not _aggregate_has_retrieval_task(task) or search_index not in _NON_DEFAULT_SEARCH_INDEXES:
+        return meta
+    experiment_kwargs = dict(meta.experiment_kwargs or {})
+    if experiment_kwargs.get("search_index") == search_index:
+        return meta
+    experiment_kwargs["search_index"] = search_index
+    return meta.model_copy(update={"experiment_kwargs": experiment_kwargs}, deep=True)
+
+
 def _evaluate_task(  # noqa: PLR0913, PLR0914
     model: MTEBModels,
     task: AbsTask,
@@ -193,6 +244,7 @@ def _evaluate_task(  # noqa: PLR0913, PLR0914
     timer: TimingStack | None = None,
     existing_results: TaskResult | None = None,
     model_meta: ModelMeta | None = None,
+    search_index: str = "default",
 ) -> TaskResult | TaskError:
     """The core logic to run a model on a given task. See `evaluate` for more details.
 
@@ -227,6 +279,7 @@ def _evaluate_task(  # noqa: PLR0913, PLR0914
                 num_proc=num_proc,
                 existing_results=existing_results,
                 model_meta=model_meta,
+                search_index=search_index,
             )
         if isinstance(result, TaskResult):
             existing_co2_val = (
@@ -332,6 +385,7 @@ def _evaluate_task(  # noqa: PLR0913, PLR0914
                         model_meta,
                         encode_kwargs=encode_kwargs,
                         evaluated_splits={split: list(res)},
+                        search_index=search_index,
                     )
 
         duration = general_timer.phases[0]["end"] - general_timer.phases[0]["start"]
@@ -572,6 +626,7 @@ def evaluate(  # noqa: PLR0913
     public_only: bool | None = None,
     num_proc: int | None = None,
     timer: TimingStack | None = None,
+    search_index: str | None = "default",
 ) -> ModelResult:
     """This function runs a model on a given task and returns the results.
 
@@ -598,6 +653,7 @@ def evaluate(  # noqa: PLR0913
         public_only: Run only public tasks. If None, it will attempt to run the private task.
         num_proc: Number of processes to use during data loading and transformation. Defaults to None (single process).
         timer: A context manager that tracks the timing of evaluation phases.
+        search_index: Search backend for retrieval tasks. One of "default", "python", "faiss", or "weaviate".
 
     Returns:
         The results of the evaluation.
@@ -622,6 +678,11 @@ def evaluate(  # noqa: PLR0913
     """
     if isinstance(prediction_folder, str):
         prediction_folder = Path(prediction_folder)
+
+    if search_index not in (None, "default", "python", "faiss", "weaviate"):
+        raise ValueError(
+            "search_index must be one of: default, python, faiss, weaviate."
+        )
 
     if encode_kwargs is None:
         encode_kwargs = (
@@ -667,14 +728,21 @@ def evaluate(  # noqa: PLR0913
         public_only=public_only,
         num_proc=num_proc,
         timer=timer,
+        search_index=search_index,
     )
+    if isinstance(tasks, AbsTask):
+        result_meta = _apply_search_index_to_meta(meta, tasks, search_index)
+    elif isinstance(tasks, AbsTaskAggregate):
+        result_meta = _apply_search_index_to_aggregate_meta(meta, tasks, search_index)
+    else:
+        result_meta = meta
     try:
-        result.experiment_name = meta.experiment_name
+        result.experiment_name = result_meta.experiment_name
     except (TypeError, ValueError) as exc:
         # Leave metadata unset so to_dataframe() won't retry serialization.
         logger.warning("Could not name experiment for %s: %s", model_name, exc)
     else:
-        result.model_meta = meta
+        result.model_meta = result_meta
     return result
 
 
@@ -695,12 +763,19 @@ def _evaluate_resolved(  # noqa: PLR0913
     public_only: bool | None,
     num_proc: int | None,
     timer: TimingStack | None,
+    search_index: str | None = "default",
 ) -> ModelResult:
     """Recursive core of `evaluate`, run against an already-sanitized model/meta."""
     # AbsTaskAggregate is a special case where we have to run multiple tasks and combine the results
     if isinstance(tasks, AbsTaskAggregate):
+        aggregate_meta = _apply_search_index_to_aggregate_meta(meta, tasks, search_index)
+        aggregate_search_index = (
+            search_index
+            if _aggregate_has_retrieval_task(tasks) and search_index in _NON_DEFAULT_SEARCH_INDEXES
+            else "default"
+        )
         existing_results, missing_eval = _check_cache(
-            tasks, meta, cache, overwrite_strategy
+            tasks, aggregate_meta, cache, overwrite_strategy
         )
 
         if (
@@ -733,6 +808,7 @@ def _evaluate_resolved(  # noqa: PLR0913
             public_only=public_only,
             num_proc=num_proc,
             timer=timer,
+            search_index=search_index,
         )
         combined_results = tasks.combine_task_results(results.task_results)
 
@@ -744,8 +820,9 @@ def _evaluate_resolved(  # noqa: PLR0913
             if cache:
                 cache.save_to_cache(
                     combined_results,
-                    meta,
+                    aggregate_meta,
                     encode_kwargs=encode_kwargs,
+                    search_index=aggregate_search_index,
                 )
 
             if existing_results:
@@ -787,6 +864,7 @@ def _evaluate_resolved(  # noqa: PLR0913
                 public_only=public_only,
                 num_proc=num_proc,
                 timer=timer,
+                search_index=search_index,
             )
             evaluate_results.extend(_res.task_results)
             if _res.exceptions:
@@ -798,7 +876,11 @@ def _evaluate_resolved(  # noqa: PLR0913
             exceptions=exceptions,
         )
 
-    existing_results, missing_eval = _check_cache(task, meta, cache, overwrite_strategy)
+    effective_search_index = _effective_search_index(task, search_index)
+    task_meta = _apply_search_index_to_meta(meta, task, search_index)
+    existing_results, missing_eval = _check_cache(
+        task, task_meta, cache, overwrite_strategy
+    )
 
     if (
         existing_results
@@ -819,34 +901,9 @@ def _evaluate_resolved(  # noqa: PLR0913
             f"Found existing results for {task.metadata.name}, only running missing splits (subsets): {missing_eval}"
         )
 
-    if raise_error is False:
-        try:
-            if isinstance(model, ModelMeta):
-                logger.info(
-                    f"Loading model {model_name} with revision {model_revision} from ModelMeta."
-                )
-                model = model.load_model()
-                logger.info("✓ Model loaded")
+    index_backend = None
 
-            result = _evaluate_task(
-                model=model,
-                splits=missing_eval,
-                task=task,
-                co2_tracker=co2_tracker,
-                encode_kwargs=encode_kwargs,
-                prediction_folder=prediction_folder,
-                public_only=public_only,
-                cache=cache,
-                num_proc=num_proc,
-                existing_results=existing_results,
-                model_meta=meta,
-            )
-        except Exception as e:
-            logger.error(
-                f"Error while running task {task.metadata.name} on splits {list(missing_eval.keys())}: {e}"
-            )
-            result = TaskError(task_name=task.metadata.name, exception=str(e))
-    else:
+    try:
         if isinstance(model, ModelMeta):
             logger.info(
                 f"Loading model {model_name} with revision {model_revision} from ModelMeta."
@@ -854,8 +911,23 @@ def _evaluate_resolved(  # noqa: PLR0913
             model = model.load_model()
             logger.info("✓ Model loaded")
 
+        task_model = model
+
+        if (
+            isinstance(task, AbsTaskRetrieval)
+            and search_index not in (None, "default", "python")
+        ):
+            from mteb.models.search_encoder_index import resolve_search_index
+
+            index_backend = resolve_search_index(search_index, model)
+            if index_backend is not None:
+                task_model = SearchEncoderWrapper(
+                    model,
+                    index_backend=index_backend,
+                )
+
         result = _evaluate_task(
-            model=model,
+            model=task_model,
             splits=missing_eval,
             task=task,
             co2_tracker=co2_tracker,
@@ -865,8 +937,21 @@ def _evaluate_resolved(  # noqa: PLR0913
             cache=cache,
             num_proc=num_proc,
             existing_results=existing_results,
-            model_meta=meta,
+            model_meta=task_meta,
+            search_index=effective_search_index,
         )
+    except Exception as e:
+        if raise_error:
+            raise
+        logger.error(
+            f"Error while running task {task.metadata.name} on splits {list(missing_eval.keys())}: {e}"
+        )
+        result = TaskError(task_name=task.metadata.name, exception=str(e))
+    finally:
+        if index_backend is not None:
+            close = getattr(index_backend, "close", None)
+            if callable(close):
+                close()
     logger.info(f"✓ Finished evaluation for {task.metadata.name}")
 
     if isinstance(result, TaskError):
@@ -881,9 +966,10 @@ def _evaluate_resolved(  # noqa: PLR0913
         # Intermediate saves already recorded settings for every evaluated subset.
         cache.save_to_cache(
             result,
-            meta,
+            task_meta,
             encode_kwargs=encode_kwargs,
             evaluated_splits={},
+            search_index=effective_search_index,
         )
 
     if existing_results:

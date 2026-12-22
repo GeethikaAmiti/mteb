@@ -110,6 +110,8 @@ def evaluate(args: argparse.Namespace) -> None:
         if prediction_folder is None:
             prediction_folder = args.output_folder
 
+    search_index = getattr(args, "search_index", "default")
+
     mteb.evaluate(
         model,
         tasks,
@@ -119,6 +121,7 @@ def evaluate(args: argparse.Namespace) -> None:
         encode_kwargs=encode_kwargs,
         prediction_folder=prediction_folder,
         num_proc=args.num_proc,
+        search_index=search_index,
     )
 
 
@@ -240,6 +243,16 @@ def _add_evaluate_parser(subparsers: argparse._SubParsersAction[Any]) -> None:
     parser.add_argument(
         "-v", "--verbosity", type=int, default=2, help="Verbosity level"
     )
+
+    parser.add_argument(
+        "--search-index",
+        "--search_index",
+        type=str,
+        choices=["default", "python", "faiss", "weaviate"],
+        default="default",
+        help="Vector search index backend for retrieval tasks.",
+    )
+
     group = parser.add_mutually_exclusive_group()
     group.add_argument(
         "--co2-tracker",
