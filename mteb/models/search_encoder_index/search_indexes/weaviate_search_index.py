@@ -145,7 +145,7 @@ class WeaviateSearchIndex:
                     continue
                 indices.append(corpus_idx)
                 dist = obj.metadata.distance if obj.metadata else None
-                scores.append(-float(dist) if dist is not None else 0.0)
+                scores.append(1.0-float(dist) if dist is not None else 0.0)
             all_scores.append(scores)
             all_indices.append(indices)
 
