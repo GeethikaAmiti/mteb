@@ -415,6 +415,10 @@ class ResultCache:
             task_name=task_result.task_name,
         )
         result_path.parent.mkdir(parents=True, exist_ok=True)
+        if search_index is not None and task_result.search_index != search_index:
+            task_result = task_result.model_copy(
+                update={"search_index": search_index}
+            )
         task_result.to_disk(result_path)
 
         model_meta_path = result_path.parent / "model_meta.json"

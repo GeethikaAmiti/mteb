@@ -228,6 +228,7 @@ class TaskResult(BaseModel):  # noqa: PLR0904
     kg_co2_emissions: float | None = None
     date: datetime.datetime | None = None
     evaluation_phases: list[PhaseTiming] | None = None
+    search_index: str | None=None
 
     @classmethod
     def from_task_results(
@@ -238,6 +239,7 @@ class TaskResult(BaseModel):  # noqa: PLR0904
         kg_co2_emissions: float | None = None,
         date: datetime.datetime | None = None,
         evaluation_phases: list[PhaseTiming] | None = None,
+        search_index: str | None = None,
     ) -> TaskResult:
         """Create a TaskResult from the task and scores.
 
@@ -286,6 +288,7 @@ class TaskResult(BaseModel):  # noqa: PLR0904
             kg_co2_emissions=kg_co2_emissions,
             date=date,
             evaluation_phases=evaluation_phases,
+            search_index=search_index,
         )
 
     @field_validator("scores")
@@ -1005,6 +1008,12 @@ class TaskResult(BaseModel):  # noqa: PLR0904
             date = new_results.date
         mteb_ver = self._compute_top_level_mteb_version(merged_scores)
 
+        merged_search_index = (
+            self.search_index
+            if self.search_index == new_results.search_index
+            else None
+        )
+
         merged_results = TaskResult(
             dataset_revision=new_results.dataset_revision,
             task_name=new_results.task_name,
@@ -1014,6 +1023,7 @@ class TaskResult(BaseModel):  # noqa: PLR0904
             kg_co2_emissions=merged_kg_co2_emissions,
             date=date,
             evaluation_phases=merged_evaluation_phases,
+            search_index=merged_search_index,
         )
 
         return merged_results

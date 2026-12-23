@@ -1,0 +1,58 @@
+{
+    "loader_kwargs": {
+        "device": "cpu"
+    },
+    "name": "sentence-transformers/all-MiniLM-L6-v2",
+    "revision": "8b3219a92973c328a8e22fadcfa821b5dc75636a",
+    "release_date": "2021-08-30",
+    "languages": [
+        "eng-Latn"
+    ],
+    "n_parameters": 22713216,
+    "n_active_parameters_override": null,
+    "n_embedding_parameters": 11720448,
+    "memory_usage_mb": 87.0,
+    "max_tokens": 256.0,
+    "embed_dim": 384,
+    "license": "apache-2.0",
+    "open_weights": true,
+    "public_training_code": null,
+    "public_training_data": null,
+    "framework": [
+        "Sentence Transformers",
+        "PyTorch",
+        "ONNX",
+        "safetensors",
+        "Transformers"
+    ],
+    "reference": "https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2",
+    "similarity_fn_name": "cosine",
+    "use_instructions": false,
+    "training_datasets": [
+        "NanoMSMARCORetrieval",
+        "NQ",
+        "MSMARCO-PL",
+        "NQHardNegatives",
+        "MSMARCO",
+        "mMARCO-NL",
+        "MSMARCOHardNegatives",
+        "NanoNQRetrieval",
+        "NQ-PL",
+        "NQ-NL"
+    ],
+    "adapted_from": null,
+    "superseded_by": null,
+    "modalities": [
+        "text"
+    ],
+    "model_type": [
+        "dense"
+    ],
+    "citation": "@misc{reimers_sentence-bert_2019,\n  archiveprefix = {arXiv},\n  author = {Nils Reimers and Iryna Gurevych},\n  eprint = {1908.10084},\n  primaryclass = {cs.CL},\n  title = {Sentence-BERT: Sentence Embeddings using Siamese BERT-Networks},\n  url = {https://arxiv.org/abs/1908.10084},\n  year = {2019},\n}\n",
+    "contacts": null,
+    "experiment_kwargs": null,
+    "output_dtypes": "float32",
+    "extra_requirements_groups": null,
+    "loader": "SentenceTransformerEncoderWrapper",
+    "is_cross_encoder": false
+}

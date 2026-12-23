@@ -379,6 +379,7 @@ def _evaluate_task(  # noqa: PLR0913, PLR0914
                         kg_co2_emissions=existing_co2,
                         date=datetime.datetime.now(tz=datetime.UTC),
                         evaluation_phases=timer.phases if timer.phases else None,
+                        search_index=search_index,
                     )
                     cache.save_to_cache(
                         new_result,
@@ -409,6 +410,7 @@ def _evaluate_task(  # noqa: PLR0913, PLR0914
         kg_co2_emissions=existing_co2,
         date=datetime.datetime.now(tz=datetime.UTC),
         evaluation_phases=timer.phases if timer.phases else None,
+        search_index=search_index,
     )
 
     if not data_preloaded:  # only unload if we loaded the data
